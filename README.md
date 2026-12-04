@@ -41,8 +41,8 @@
 把 `bridge.py` 放到 `/data/local/tmp/`，再交给 Magisk/KernelSU 的 `service.d` 开机自启。这样**锁屏、关掉 Termux、重启手机都不会断**。
 
 ```sh
-# 1. 下载（或手动 push）
-/data/data/com.termux/files/usr/bin/curl -s -o /data/local/tmp/bridge.py <bridge.py 的地址>
+# 1. 下载到 Termux 家目录（别放 /data/local/tmp，反作弊会扫那个目录）
+/data/data/com.termux/files/usr/bin/curl -s -o ~/bridge.py <bridge.py 的地址>
 
 # 2. 写开机服务
 su -c 'mkdir -p /data/adb/service.d'
@@ -54,7 +54,7 @@ export HOME=/data/data/com.termux/files/home
 export PATH=$P/bin:$PATH
 export LD_LIBRARY_PATH=$P/lib
 pkill -f "bridge.py" 2>/dev/null
-$P/bin/python3 /data/local/tmp/bridge.py >> $HOME/bridge.log 2>&1 &
+$P/bin/python3 $HOME/bridge.py >> $HOME/bridge.log 2>&1 &
 EOF'
 su -c 'chmod 755 /data/adb/service.d/android_bridge.sh && sh /data/adb/service.d/android_bridge.sh'
 
@@ -62,7 +62,7 @@ su -c 'chmod 755 /data/adb/service.d/android_bridge.sh && sh /data/adb/service.d
 /data/data/com.termux/files/usr/bin/curl -s http://127.0.0.1:8899/ping
 ```
 
-看到 `{"ok": true, "who": "android-bridge", "ver": 4, ...}` 就成了。
+看到 `{"ok": true, "who": "android-bridge", "ver": 6, ...}` 就成了。
 
 **临时用法**（调试时用，关掉 Termux 就停）：
 
@@ -81,6 +81,31 @@ export BRIDGE_TOKEN='你的口令'
 ```
 
 ---
+
+## 实时日志
+
+桥运行在 root 服务里，屏幕上不显示；它把每一步写进 `~/bridge.log`：
+
+```sh
+tail -f ~/bridge.log
+```
+
+格式是「一条命令 + 它的结果 + 真实输出」：
+
+```
+12:13:14 ▶ getprop ro.product.model
+        ✓ 成功 · 0.03s
+        │ 22127RK46C
+```
+
+## 打游戏前临时关掉
+
+《和平精英》这类腾讯 ACE 反作弊会扫本地端口和 `/data/local/tmp`，桥开着容易被判异常。仓库里带了两个开关：
+
+```sh
+su -c ~/bg_off.sh    # 开游戏前
+su -c ~/bg_on.sh     # 玩完
+```
 
 ## 接口
 
@@ -157,7 +182,9 @@ node andui.js 蓝牙     # 只看含「蓝牙」的
 2. **`uiautomator dump` 会有几百毫秒延迟**。点完立刻 dump，经常拿到旧界面。所以有了 `/wait`：等目标文字真的出现再操作。
 3. **别用固定坐标点**。分辨率、DPI、主题一换就全错。按文字找元素稳得多。
 4. **粘贴命令时小心全角空格**。`bridge.py　` 和 `bridge.py` 是两个文件，报错信息会直接指出来。
-5. **Python 作用域陷阱**。函数内部写了 `import urllib.request`，会让整个函数里的 `urllib` 变成局部变量，函数开头用 `urllib.parse` 就报 `UnboundLocalError`。所以导入都写在文件顶部。
+5. **`pkill -f bridge.py` 会连自己一起杀**。如果你是通过桥发起的请求里执行它，那个请求的 shell 命令行也含 `bridge.py`，会被一并杀掉，桥就起不来了。远程重启请分两步，或换个匹配串。
+6. **升级后重启又变回旧版**。`/update` 写的是 `__file__` 所在路径；如果服务启动的是 A 路径、升级写到了 B 路径，重启后就会跑回旧版本。所以安装脚本里把路径统一成 `$HOME/bridge.py`。
+7. **Python 作用域陷阱**。函数内部写了 `import urllib.request`，会让整个函数里的 `urllib` 变成局部变量，函数开头用 `urllib.parse` 就报 `UnboundLocalError`。所以导入都写在文件顶部。
 
 ---
 
