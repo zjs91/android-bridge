@@ -1,0 +1,6 @@
+.bridge_token
+bridge.log
+*.log
+__pycache__/
+*.pyc
+.shot.png
