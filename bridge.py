@@ -6,7 +6,7 @@ import json, os, re, subprocess, sys, threading, time, urllib.parse, urllib.requ
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 def _load_token():
-    """口令：优先环境变量 BRIDGE_TOKEN，其次 ~/.bridge_token，都没有就生成一个。"""
+    """口令：优先环境变量 BRIDGE_TOKEN，其次 ~/.bridge_token，都没有就自动生成。"""
     tok = os.environ.get("BRIDGE_TOKEN", "").strip()
     if tok:
         return tok
@@ -28,9 +28,9 @@ def _load_token():
 
 TOKEN = _load_token()
 PORT = 8899
-VER = 4
+VER = 6
 HOME = os.path.expanduser("~")
-SELF = os.path.join(HOME, "bridge.py")
+SELF = os.path.abspath(__file__)
 SHOT = os.path.join(HOME, ".shot.png")
 UI = "/data/local/tmp/ui.xml"
 LOG = os.path.join(HOME, "bridge.log")
@@ -39,13 +39,15 @@ C_T, C_G, C_Y, C_R, C_D, C_0 = "\033[36m", "\033[32m", "\033[33m", "\033[31m", "
 
 
 def log(msg, plain=None):
+    """打印到终端；如果输出已经被重定向进日志文件，就别再重复写一遍。"""
     line = plain if plain is not None else re.sub(r"\033\[[0-9;]*m", "", msg)
     print(msg, flush=True)
-    try:
-        with open(LOG, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-    except Exception:
-        pass
+    if sys.stdout.isatty():
+        try:
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except Exception:
+            pass
 
 
 def short(s, n=110):
@@ -59,6 +61,18 @@ def sh(cmd, timeout=180):
         return p.returncode, p.stdout, p.stderr
     except Exception as e:
         return -1, "", repr(e)
+
+
+def log_lines(out, err="", limit=15):
+    """把命令输出逐行打出来，让看日志的人知道结果长什么样。"""
+    text = (out or err or "").strip()
+    if not text:
+        return
+    lines = text.splitlines()
+    for l in lines[:limit]:
+        log("        " + C_D + "│ " + l[:160] + C_0)
+    if len(lines) > limit:
+        log("        " + C_D + "│ …还有 %d 行" % (len(lines) - limit) + C_0)
 
 
 def dump_nodes():
@@ -129,7 +143,7 @@ class H(BaseHTTPRequestHandler):
                 log("      " + C_R + "截图失败 " + short(err) + C_0)
                 return self._json({"code": code, "err": err}, 500)
             data = open(SHOT, "rb").read()
-            log("      " + C_G + "✓ %d KB  %.2fs" % (len(data) // 1024, time.time() - t0) + C_0)
+            log("        " + C_G + "✓ %d KB · %.2fs" % (len(data) // 1024, time.time() - t0) + C_0)
             return self._bytes(data, "image/png")
 
         if p == "/ui":
@@ -228,9 +242,9 @@ class H(BaseHTTPRequestHandler):
         t0 = time.time()
         code, out, err = sh(cmd)
         dt = time.time() - t0
-        tail = (out or err or "").strip().split("\n")[0] if (out or err) else ""
-        mark = C_G + "✓" + C_0 if code == 0 else C_R + "✗" + C_0
-        log("      %s %d · %.2fs %s%s%s" % (mark, code, dt, C_D, short(tail, 90), C_0))
+        mark = C_G + "✓ 成功" + C_0 if code == 0 else C_R + "✗ 退出码 %d" % code + C_0
+        log("        %s · %.2fs" % (mark, dt))
+        log_lines(out, err)
         return self._json({"code": code, "out": out[-30000:], "err": err[-4000:]})
 
     def do_POST(self):
